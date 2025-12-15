@@ -57,8 +57,6 @@ join account_branches ab on a.account_id = ab.account_id join branches b on ab.b
 Select b.branch_id, b.branch_name, count(ab.account_id) as Total_accounts from branches b 
 left join account_branches ab on b.branch_id = ab.branch_id group by b.branch_id, b.branch_name order by Total_accounts desc; 
 
--- ****Aggregations + GROUP BY + HAVING****
-
 -- Count how many customers there are in each city.
 Select city, count(*) as Total_customers from customers group by city; 
 
@@ -77,3 +75,56 @@ Select c.first_name, c.last_name, c.customer_id, sum(t.amount) as Total_amount f
 join accounts a on c.customer_id = a.customer_id 
 join transactions t on a.account_id = t.account_id 
 group by c.first_name, c.last_name, c.customer_id having sum(t.amount) >200000;
+
+-- Write a query to find customers whose total transaction amount is above the overall average transaction amount (customer level vs global average).
+Select c.first_name, c.last_name, c.customer_id, sum(t.amount) as Total_amount from customers C 
+join accounts a on c.customer_id = a.customer_id 
+join transactions t on a.account_id = t.account_id 
+group by c.first_name, c.last_name, c.customer_id having sum(t.amount) > (select avg(total_per_customer) from 
+(Select c2.customer_id,sum(t2.amount) as total_per_customer from customers c2
+join accounts a2 on c2.customer_id = a2.customer_id join transactions t2 ON a2.account_id = t2.account_id group by c2.customer_id) as derived); 
+
+-- Find all accounts whose total transaction amount is greater than the average total transaction amount of all accounts.
+Select a.account_id, a.account_type, sum(t.amount) as Total_amount from accounts a join transactions t on a.account_id = t.account_id group by a.account_id, a.account_type 
+having sum(t.amount) > (select avg(total_per_account) from (select account_id, sum(amount) as total_per_account from transactions group by account_id) as x);
+
+-- For each customer, rank their transaction amounts from highest to lowest.
+Select a.customer_id, t.amount, rank() over (partition by t.account_id order by t.amount desc) as Amount_rank from transactions t join accounts a on a.account_id = t.account_id;
+
+-- Find the top 3 highest-value transactions for each account.	
+Select * from (select t.*, row_number() over (partition by t.account_id order by t.amount desc) as Rownumber from transactions t ) x where Rownumber <=3;
+
+-- Find the difference between each transaction amount and the previous transaction (per account).
+Select account_id, amount, txn_date, lag(amount) over (partition by account_id order by txn_date) as previous_amount from transactions;
+
+-- Categorize transactions as 'High', 'Medium', 'Low' based on amount.
+Select transaction_id, amount, CASE 
+when amount >75000 then 'HIGH' 
+when amount >25000 then'Medium' 
+else 'Low' 
+end as amount_category from transactions;
+
+-- Label customers as 'Old Customer' or 'New Customer' based on join year.
+Select first_name, last_name, join_date, CASE when year(join_date) >=2023 then 'New customer' else 'Old customer' end as customer_type from customers;
+
+-- Count how many customers joined each year.
+Select year(join_date) as join_year, count(*) from customers group by year(join_date) order by join_year;
+
+-- Show monthly transaction totals (YYYY-MM format).
+Select date_format(txn_date, '%Y-%M') as monthyear, sum(amount) from transactions group by date_format(txn_date, '%Y-%M');
+
+-- Standardize channel values: if there are variations like 'atm', 'ATM ', 'Atm', write a query that groups them together case-insensitively and shows total amount per normalized channel.
+Select UPPER(TRIM(channel)) as normalized_channel, count(*) as total_transactions, sum(amount) as total_amount from transactions group by UPPER(TRIM(channel));
+
+-- For each customer, find their largest single transaction amount using RANK() or ROW_NUMBER().
+Select customer_id, first_name, last_name,transaction_id, amount as largest_transaction from 
+(select c.customer_id, c.first_name, c.last_name,t.transaction_id, t.amount, 
+row_number() over (partition by c.customer_id order by t.amount desc) as row_num 
+from customers c join accounts a on a.customer_id = c.customer_id 
+join transactions t on t.account_id = a.account_id) as x;
+
+
+-- Top 3 transactions per customer
+Select c.customer_id, c.first_name, c.last_name, t.transaction_id, t.amount from customers 
+join accounts on c.customer_id = a.customer_id 
+join transactions t on a.account_id = t.account_id
